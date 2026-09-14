@@ -1,4 +1,4 @@
-import { type ISemaphoreSlot, Semaphore } from './semaphore'
+import { Semaphore, type SemaphoreSlot } from './semaphore'
 import { yieldExecution } from './yield'
 
 /**
@@ -19,6 +19,9 @@ export class Channel<T> {
      *
      * If no argument is provided, the channel will be unbounded.
      */
+    constructor()
+    constructor(capacity: number)
+    constructor(semaphore: Semaphore)
     constructor(semaphoreOrCapacity?: Semaphore | number) {
         this.semaphore =
             semaphoreOrCapacity instanceof Semaphore
@@ -93,8 +96,9 @@ export class Channel<T> {
         while (true) {
             try {
                 yield await this.receive()
-            } catch {
-                break
+            } catch (e) {
+                if (e instanceof ChannelClosedException) break
+                throw e // Prolly unreachable
             }
         }
     }
@@ -148,5 +152,5 @@ type Receiver<T> = {
 
 type Sender<T> = {
     value: T
-    slot: ISemaphoreSlot
+    slot: SemaphoreSlot
 }
