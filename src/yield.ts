@@ -1,7 +1,6 @@
-async function delayMs(ms = 0): Promise<void> {
-    return new Promise((resolve) => setTimeout(resolve, ms))
-}
+const scheduleImmediate: (callback: () => void) => void =
+    typeof setImmediate === 'function' ? setImmediate : (callback) => setTimeout(callback, 0)
 
-export async function yieldExecution() {
-    await delayMs()
+export async function yieldExecution(): Promise<void> {
+    return new Promise((resolve) => scheduleImmediate(resolve))
 }

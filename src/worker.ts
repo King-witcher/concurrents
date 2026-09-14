@@ -43,22 +43,18 @@ export class Worker<TInput, TOutput> {
             for await (const item of iterator) {
                 if (abort) break
 
-                const slot = await this.semaphore.acquire()
                 try {
-                    const results = await this.worker(item)
+                    const results = await this.semaphore.withSlot(() => this.worker(item))
+
                     for (const result of results) {
                         await this.output.send(result)
                     }
                 } catch (err) {
                     abort = true
                     throw err
-                } finally {
-                    // Release the slot back to the semaphore after processing each item
-                    slot.release()
-
-                    // Yields the thread to the event loop to allow other workers to acquire the semaphore if they are waiting, preventing starvation
-                    await yieldExecution()
                 }
+
+                await yieldExecution()
             }
         }
 

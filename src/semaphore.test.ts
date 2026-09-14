@@ -112,7 +112,16 @@ describe(Semaphore, () => {
         expect(acquired).toBe(true)
     })
 
-    it('createChildSemaphore capacity is capped at current available parent slots', () => {
+    it('releases the slot at the end of a using block', async () => {
+        const sem = new Semaphore(1)
+        {
+            using _slot = await sem.acquire()
+            expect(sem.slots).toBe(0)
+        }
+        expect(sem.slots).toBe(1)
+    })
+
+    it('createChildSemaphore capacity is capped at parent capacity', () => {
         const parent = new Semaphore(2)
         const child = parent.createChildSemaphore(10)
         expect(child.capacity).toBe(2)
@@ -122,6 +131,19 @@ describe(Semaphore, () => {
         const parent = new Semaphore(5)
         const child = parent.createChildSemaphore(2)
         expect(child.capacity).toBe(2)
+    })
+
+    it('createChildSemaphore is not limited by parent slots in use at creation time', async () => {
+        const parent = new Semaphore(4)
+        const held = await Promise.all([parent.acquire(), parent.acquire(), parent.acquire(), parent.acquire()])
+
+        const child = parent.createChildSemaphore(2)
+        expect(child.capacity).toBe(2)
+
+        for (const s of held) s.release()
+        const childSlots = await Promise.all([child.acquire(), child.acquire()])
+        expect(parent.slots).toBe(2)
+        for (const s of childSlots) s.release()
     })
 
     it('child semaphore holds a parent slot while its slot is acquired', async () => {

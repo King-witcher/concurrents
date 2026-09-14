@@ -45,7 +45,7 @@ export class Semaphore {
      * If capacity is greater than the parent's capacity, it will be reduced to match the parent's capacity.
      */
     public createChildSemaphore(capacity: number): Semaphore {
-        return new ChildSemaphore(this, Math.min(capacity, this.slots))
+        return new ChildSemaphore(this, Math.min(capacity, this.capacity))
     }
 
     /**
@@ -79,6 +79,11 @@ export interface SemaphoreSlot {
      * This method can only be called once per slot; subsequent calls will throw an error.
      */
     release(): void
+
+    /**
+     * Same as release(), allowing the slot to be bound with a `using` declaration.
+     */
+    [Symbol.dispose](): void
 }
 
 class SemaphoreSlotImpl implements SemaphoreSlot {

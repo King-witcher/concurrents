@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { yieldExecution } from './yield'
+import { Channel } from './channel'
 import { Semaphore } from './semaphore'
 import { Worker } from './worker'
 
@@ -141,6 +142,65 @@ describe(Worker, () => {
         expect(exceeded).toBe(false)
     })
 
+    it('releases the semaphore slot while waiting on a full output channel', async () => {
+        const sem = new Semaphore(1)
+        const worker = new Worker<number, number>({
+            semaphore: sem,
+            output: new Channel<number>(1),
+            workerFn: async (n) => [n, n], // second send blocks: nobody reads the output
+        })
+
+        worker.consume([1])
+        await yieldExecution()
+        await yieldExecution()
+
+        let acquired = false
+        sem.acquire().then((s) => {
+            acquired = true
+            s.release()
+        })
+        await yieldExecution()
+
+        expect(acquired).toBe(true)
+    })
+
+    it('does not deadlock when pipeline stages share a semaphore', { timeout: 2000 }, async () => {
+        const sem = new Semaphore(2)
+        const middle = new Channel<number>(1)
+        const stage1 = new Worker<number, number>({
+            semaphore: sem,
+            output: middle,
+            workerFn: async (n) => [n, n, n, n, n],
+        })
+        const stage2 = new Worker<number, number>({
+            semaphore: sem,
+            workerFn: async (n) => [n * 10],
+        })
+
+        stage1.consume([1, 2, 3, 4, 5, 6]).then(() => middle.close())
+        stage2.consume(middle.iter()).then(() => stage2.output.close())
+        const results = await stage2.output.collect()
+
+        expect(results).toHaveLength(30)
+    })
+
+    it('processes items with a child semaphore created while the parent is busy', async () => {
+        const parent = new Semaphore(2)
+        const held = await Promise.all([parent.acquire(), parent.acquire()])
+        const child = parent.createChildSemaphore(2)
+        for (const s of held) s.release()
+
+        const worker = new Worker<number, number>({
+            semaphore: child,
+            workerFn: async (n) => [n],
+        })
+
+        worker.consume([1, 2, 3]).then(() => worker.output.close())
+        const results = await worker.output.collect()
+
+        expect(results.sort((a, b) => a - b)).toEqual([1, 2, 3])
+    })
+
     // ── Error handling ────────────────────────────────────────────────────
 
     it('rejects with the error thrown by workerFn', async () => {
@@ -177,13 +237,6 @@ describe(Worker, () => {
         expect(processed).not.toContain(5)
     })
 
-    /**
-     * BUG: when `abort` is true the worker does `if (abort) break` AFTER acquiring
-     * a semaphore slot but BEFORE the try/finally block. The break therefore skips
-     * the finally, and slot.release() is never called, permanently leaking a slot.
-     *
-     * This test will FAIL until the bug is fixed.
-     */
     it('does not leak semaphore slots when aborting after an error', async () => {
         const sem = new Semaphore(1)
         const worker = new Worker<number, number>({
